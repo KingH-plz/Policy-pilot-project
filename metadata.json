@@ -1,0 +1,6 @@
+{
+  "name": "PolicyPilot",
+  "description": "Multi-agent compliance verification and human-in-the-loop document remediation workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
