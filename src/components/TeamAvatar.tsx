@@ -10,8 +10,8 @@ const NAMES = [
   'Areeba Saddique',
   'Alina Ali',
   'Muntaha Bano',
-  'Hassan',
-  'Maryam Sheikh',
+  'Muhammad Hassan',
+  'Maryam Shaikh',
 ];
 
 /**
@@ -133,7 +133,7 @@ export function TeamAvatar({ variant, className = 'h-14 w-14' }: TeamAvatarProps
           </>
         );
 
-      // 4 - Hassan: code editor
+      // 4 - Muhammad Hassan: code editor
       case 4:
         return (
           <>
@@ -157,7 +157,7 @@ export function TeamAvatar({ variant, className = 'h-14 w-14' }: TeamAvatarProps
           </>
         );
 
-      // 5 - Maryam Sheikh: presentation and research
+      // 5 - Maryam Shaikh: presentation and research
       default:
         return (
           <>

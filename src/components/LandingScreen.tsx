@@ -18,8 +18,8 @@ import {
 } from 'lucide-react';
 import { ComplianceGauge } from './MetricsPrimitives';
 import { PolicyPilotLogo } from './PolicyPilotLogo';
+import { PolicyPilotRobot3D } from './PolicyPilotRobot3D';
 import { TeamAvatar } from './TeamAvatar';
-import { TeamNetwork } from './TeamNetwork';
 
 interface LandingScreenProps {
   onEnterStudio: () => void;
@@ -91,14 +91,14 @@ const TEAM = [
     text: 'Handles backend development, system integration, and API connectivity.',
   },
   {
-    name: 'Hassan',
-    role: 'Frontend Developer',
+    name: 'Muhammad Hassan',
+    role: 'Frontend & Interactive UI Developer',
     tone: 'indigo',
     text: 'Builds interactive features and responsive interfaces.',
   },
   {
-    name: 'Maryam Sheikh',
-    role: 'Research & Demo Coordinator',
+    name: 'Maryam Shaikh',
+    role: 'Prototype dev, Research & Demo Lead',
     tone: 'violet',
     text: 'Manages research, documentation, presentations, and demos.',
   },
@@ -254,22 +254,8 @@ export function LandingScreen({
 
       <main className="relative z-10">
         {/* Hero */}
-        <section className="relative overflow-hidden max-w-7xl w-full mx-auto px-5 sm:px-6 pt-12 pb-14 lg:pt-20 lg:pb-20 grid lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-          {/* Robot brand picture in the center of the hero background */}
-          <div
-            aria-hidden="true"
-            className="hero-robot-bg pointer-events-none absolute left-1/2 top-1/2 -z-0 w-[320px] sm:w-[480px] lg:w-[640px] -translate-x-1/2 -translate-y-1/2 opacity-[0.26] dark:opacity-[0.2] select-none"
-          >
-            <div className="robot-float-slow">
-              <img
-                src="/assets/policypilot-robot.jpg"
-                alt=""
-                className="h-auto w-full"
-              />
-            </div>
-          </div>
-
-          <div className="relative z-10 lg:col-span-7">
+        <section className="relative overflow-hidden max-w-7xl w-full mx-auto px-5 sm:px-6 pt-6 pb-12 lg:pt-9 lg:pb-14 grid lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          <div className="relative z-10 lg:col-span-7 lg:pt-3">
             <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/25 bg-blue-500/[0.07] px-3.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-70" />
@@ -280,7 +266,7 @@ export function LandingScreen({
               <span className="hidden sm:inline font-mono text-[11px]">Human approval first</span>
             </div>
 
-            <h1 className="mt-7">
+            <h1 className="mt-4">
               <span className="relative inline-flex items-baseline text-[3rem] leading-[0.9] sm:text-[5.25rem] xl:text-[6rem] font-black tracking-[-0.055em] drop-shadow-[0_16px_36px_rgba(37,99,235,0.25)]">
                 <span className="bg-gradient-to-b from-black via-[#0A0F1E] to-[#111827] bg-clip-text text-transparent dark:from-white dark:via-slate-50 dark:to-slate-300">
                   Policy
@@ -292,7 +278,7 @@ export function LandingScreen({
               </span>
             </h1>
 
-            <p className="mt-8 text-xl sm:text-[1.65rem] font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <p className="mt-6 text-xl sm:text-[1.65rem] font-bold tracking-tight text-slate-900 dark:text-slate-100">
               AI-powered compliance,{' '}
               <span className="bg-gradient-to-r from-blue-700 via-blue-500 to-sky-500 bg-clip-text text-transparent dark:from-blue-300 dark:via-sky-300 dark:to-cyan-200">
                 made simple.
@@ -303,13 +289,13 @@ export function LandingScreen({
               Smarter decisions · Stronger compliance
             </p>
 
-            <p className="mt-4 text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+            <p className="mt-3.5 text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
               PolicyPilot checks every clause against your rules, explains each
               risk in plain language, and suggests a safer rewrite. You stay in
               control. Nothing changes until you approve it.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-8">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-6">
               <button
                 type="button"
                 onClick={onEnterStudio}
@@ -329,7 +315,7 @@ export function LandingScreen({
               </button>
             </div>
 
-            <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-400">
+            <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-400">
               {[
                 'No clause changes without approval',
                 'Every flag cites the exact rule',
@@ -342,12 +328,12 @@ export function LandingScreen({
               ))}
             </ul>
 
-            <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
                 Built for
               </span>
-                                <div className="flex flex-wrap gap-1.5 sm:gap-2">
-                    {COVERAGE.map((name) => (
+              <div className="flex flex-wrap gap-1.5 sm:gap-2">
+                {COVERAGE.map((name) => (
                   <span
                     key={name}
                     className="rounded-lg border border-slate-200/80 dark:border-white/[0.08] bg-white/60 dark:bg-white/[0.03] px-2 py-1 sm:px-2.5 text-[10px] sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300"
@@ -357,19 +343,104 @@ export function LandingScreen({
                 ))}
               </div>
             </div>
+
+            {/* Hero multi-agent flow summary & key metrics */}
+            <div className="mt-7 space-y-3">
+              <div className="grid sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    step: '01',
+                    title: 'Worker Agent',
+                    desc: 'Breaks PDF, Word, or pasted drafts into individual clauses.',
+                    icon: Bot,
+                    accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-500/10',
+                  },
+                  {
+                    step: '02',
+                    title: 'Audit Agent',
+                    desc: 'Checks every clause against active rules with plain reasons.',
+                    icon: ShieldCheck,
+                    accent: 'text-sky-600 dark:text-sky-400 bg-sky-500/10',
+                  },
+                  {
+                    step: '03',
+                    title: 'Human Sign-Off',
+                    desc: 'Accept, edit, or reject each rewrite before anything changes.',
+                    icon: UserCheck,
+                    accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10',
+                  },
+                ].map((item) => {
+                  const CardIcon = item.icon;
+                  return (
+                    <div
+                      key={item.step}
+                      className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/75 dark:bg-white/[0.03] p-4 backdrop-blur-sm transition hover:border-indigo-500/35"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${item.accent}`}
+                        >
+                          <CardIcon className="h-4 w-4" />
+                        </span>
+                        <span className="font-mono text-[10px] font-semibold tracking-wider text-slate-400 dark:text-slate-500">
+                          STEP {item.step}
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                        {item.desc}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/65 dark:bg-white/[0.025] px-4 py-3 backdrop-blur-sm">
+                {[
+                  {
+                    value: '~10s',
+                    label: 'Automated review',
+                  },
+                  {
+                    value: '100%',
+                    label: 'Rule-cited flags',
+                  },
+                  {
+                    value: '0',
+                    label: 'Unapproved edits',
+                  },
+                ].map((stat, idx) => (
+                  <div
+                    key={stat.label}
+                    className={
+                      idx > 0
+                        ? 'border-l border-slate-200/80 dark:border-white/[0.07] pl-3 sm:pl-4'
+                        : ''
+                    }
+                  >
+                    <div className="font-mono text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                      {stat.value}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {stat.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Start card */}
           <div className="relative z-10 lg:col-span-5">
-            {/* Robot brand picture, centered above the card */}
-            <div className="pointer-events-none relative -mb-9 flex justify-center">
-              <div className="robot-float w-full max-w-[330px] overflow-hidden rounded-[26px] border border-white/70 dark:border-white/10 shadow-2xl shadow-indigo-500/25">
-                <img
-                  src="/assets/policypilot-robot.jpg"
-                  alt="PolicyPilot robot holding a glowing compliance shield"
-                  className="h-36 sm:h-44 w-full object-cover object-center"
-                />
-              </div>
+            {/* Interactive 3D PolicyPilot robot patrolling above the Start a review panel */}
+            <div className="relative z-20 -mb-12 flex justify-center">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-56 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(37,99,235,0.34)_0%,rgba(56,189,248,0.16)_46%,transparent_72%)] blur-2xl sm:h-64 sm:w-96"
+              />
+              <PolicyPilotRobot3D className="relative z-10 h-60 w-full sm:h-[272px]" />
             </div>
             <div className="relative z-10">
               <div className="absolute -inset-px rounded-[28px] bg-gradient-to-br from-indigo-500/60 via-violet-500/20 to-cyan-400/40 opacity-70 blur-[1px]" />
@@ -814,9 +885,6 @@ export function LandingScreen({
             </div>
 
             <div className="relative mt-10 reveal reveal-delay-1">
-              {/* AI neural-network layer between the team cards */}
-              <TeamNetwork />
-
               <div className="relative z-10 grid auto-rows-fr sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {TEAM.map((member, index) => (
                   <article
