@@ -13,12 +13,12 @@ import { extractTextFromUploadedFile } from '../services/documentParser';
 
 interface NewProposalScreenProps {
   regulations: RegulationItem[];
-  onDraftWithAI: (prompt: string) => void;
+  onDraftWithAI: (prompt: string) => Promise<string | null>;
   onAnalyzeCustomDocument: (payload: {
     title: string;
     counterparty: string;
     rawText: string;
-  }) => void;
+  }) => Promise<string | null>;
 }
 
 const SAMPLE_PASTE_DOC = `Vendor may record employee onboarding calls without consent and retain transcripts indefinitely for product analytics.
@@ -45,8 +45,8 @@ export function NewProposalScreen({
   } | null>(null);
   const [isReadingFile, setIsReadingFile] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
   const [processingStage, setProcessingStage] = useState(-1);
-  const [pendingMode, setPendingMode] = useState<'preset' | 'custom'>('preset');
   const [isDragging, setIsDragging] = useState(false);
 
   const activeRuleCount = regulations.filter((r) => r.status === 'Active').length;
@@ -120,33 +120,39 @@ export function NewProposalScreen({
     if (file) await readFile(file);
   };
 
-  const startPipeline = (type: 'preset' | 'custom') => {
-    setPendingMode(type);
+  const startPipeline = async (type: 'preset' | 'custom') => {
+    setApiError(null);
     setProcessingStage(0);
+
+    const progressTimer = window.setInterval(() => {
+      setProcessingStage((prev) => {
+        if (prev < 0) return prev;
+        return Math.min(stages.length - 1, prev + 1);
+      });
+    }, 900);
+
+    try {
+      const errorMsg =
+        type === 'custom' && customText.trim()
+          ? await onAnalyzeCustomDocument({
+              title: docTitle,
+              counterparty,
+              rawText: customText,
+            })
+          : await onDraftWithAI(prompt);
+
+      if (errorMsg) {
+        setApiError(errorMsg);
+      }
+    } finally {
+      window.clearInterval(progressTimer);
+      setProcessingStage(-1);
+    }
   };
 
   useEffect(() => {
-    if (processingStage < 0) return;
-    if (processingStage >= stages.length) {
-      const doneTimer = setTimeout(() => {
-        setProcessingStage(-1);
-        if (pendingMode === 'custom' && customText.trim()) {
-          onAnalyzeCustomDocument({
-            title: docTitle,
-            counterparty,
-            rawText: customText,
-          });
-        } else {
-          onDraftWithAI(prompt);
-        }
-      }, 420);
-      return () => clearTimeout(doneTimer);
-    }
-    const timer = setTimeout(() => {
-      setProcessingStage((s) => s + 1);
-    }, 650);
-    return () => clearTimeout(timer);
-  }, [processingStage]);
+    setApiError(null);
+  }, [mode]);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -335,6 +341,16 @@ export function NewProposalScreen({
                 </p>
               )}
             </div>
+          </div>
+        )}
+
+        {apiError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{apiError}</span>
           </div>
         )}
 

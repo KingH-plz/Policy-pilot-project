@@ -49,6 +49,8 @@ export interface StudioPolicyAgent {
   sourceDocName: string;
   description: string;
   createdAt: string;
+  condition?: string;
+  sourceType?: 'condition' | 'document' | 'builtin';
 }
 
 export interface PendingAiRuleProposal {
@@ -67,6 +69,9 @@ export interface StudioDocument {
   name: string;
   tag: string;
   content: string;
+  originalFile?: File;
+  formatLabel?: string;
+  pageCount?: number;
 }
 
 export interface StudioAuditLog {

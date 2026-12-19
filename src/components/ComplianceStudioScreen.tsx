@@ -1,14 +1,18 @@
-import { ChangeEvent, useMemo, useState } from 'react';
+import { ChangeEvent, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Bot,
   Check,
   Copy,
   Download,
+  Eye,
   FileText,
+  Loader2,
   Pencil,
   Plus,
   RotateCcw,
   Shield,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -27,8 +31,16 @@ import {
   STARTER_STUDIO_RULES,
   synthesizeRuleFromPrompt,
 } from '../services/studioEngine';
+import {
+  AgentSemanticEvaluationResult,
+  buildAgentFromConditionOnBackend,
+  deleteCustomAgentOnBackend,
+  evaluateWithAgentOnBackend,
+  fetchCustomAgentsFromBackend,
+} from '../services/apiClient';
 import { extractTextFromUploadedFile } from '../services/documentParser';
 import { ComplianceGauge } from './MetricsPrimitives';
+import { OriginalFileViewer } from './OriginalFileViewer';
 
 interface ComplianceStudioScreenProps {
   onSendToWorkspace: (payload: {
@@ -81,13 +93,45 @@ export function ComplianceStudioScreen({
   );
   const [copiedFinal, setCopiedFinal] = useState(false);
 
-  // Step 1: Policy Document -> AI Agent Builder state
+  // Step 1: AI Agent Builder state (Describe Condition OR From Document)
+  const [agentBuilderMode, setAgentBuilderMode] = useState<'condition' | 'document'>('condition');
   const [agentNameInput, setAgentNameInput] = useState('');
+  const [agentConditionInput, setAgentConditionInput] = useState('');
+  const [agentBuildError, setAgentBuildError] = useState<string | null>(null);
   const [agentPolicyDocName, setAgentPolicyDocName] = useState('Company_Policy.txt');
   const [agentPolicyText, setAgentPolicyText] = useState('');
   const [isBuildingAgent, setIsBuildingAgent] = useState(false);
   const [isParsingPolicyFile, setIsParsingPolicyFile] = useState(false);
   const [isParsingDocFile, setIsParsingDocFile] = useState(false);
+  const [docViewMode, setDocViewMode] = useState<'original' | 'edit'>('original');
+
+  // Step 3: Optional Live Gemini Semantic Audit state
+  const [aiEvalResult, setAiEvalResult] = useState<AgentSemanticEvaluationResult | null>(null);
+  const [isRunningAiEval, setIsRunningAiEval] = useState(false);
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetchCustomAgentsFromBackend()
+      .then(({ agents: savedAgents, rules: savedRules }) => {
+        if (savedAgents.length > 0) {
+          setAgents((prev) => {
+            const existingIds = new Set(prev.map((a) => a.id));
+            const fresh = savedAgents.filter((a) => !existingIds.has(a.id));
+            return [...fresh, ...prev];
+          });
+        }
+        if (savedRules.length > 0) {
+          setRules((prev) => {
+            const existingIds = new Set(prev.map((r) => r.id));
+            const fresh = savedRules.filter((r) => !existingIds.has(r.id));
+            return [...fresh, ...prev];
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore offline load failures; starter agents remain available
+      });
+  }, []);
 
   // Step 1: AI Rule Synthesizer state
   const [rulePrompt, setRulePrompt] = useState(
@@ -126,11 +170,46 @@ export function ComplianceStudioScreen({
     [rules, selectedAgentId]
   );
 
-  const { evaluations, score: computedScore } = useMemo(
+  const { evaluations: keywordEvaluations, score: keywordScore } = useMemo(
     () => evaluateStudioDocument(activeDoc, rulesForEvaluation),
     [activeDoc, rulesForEvaluation]
   );
 
+  const evaluations = useMemo(() => {
+    if (!aiEvalResult) return keywordEvaluations;
+    const byIndex = new Map(aiEvalResult.clauses.map((c) => [c.index, c]));
+    return keywordEvaluations.map((ev) => {
+      const ai = byIndex.get(ev.index);
+      if (!ai) return ev;
+      if (ai.status === 'compliant') {
+        return {
+          ...ev,
+          status: 'compliant' as const,
+          primaryRule: null,
+          suggestedRewrite: ev.text,
+        };
+      }
+      const syntheticRule: StudioRule = {
+        id: `ai-live-${ev.index}`,
+        title: ai.ruleTitle || selectedAgent?.name || 'AI Condition Check',
+        citation: ai.citation || 'AI-CHECK',
+        severity: ai.status === 'warning' ? 'warning' : 'violation',
+        enabled: true,
+        triggers: [],
+        suggestedFix: ai.suggestedRewrite || ev.text,
+        rationale: ai.rationale,
+      };
+      return {
+        ...ev,
+        status: ai.status,
+        primaryRule: syntheticRule,
+        matches: [syntheticRule],
+        suggestedRewrite: ai.suggestedRewrite || ev.text,
+      };
+    });
+  }, [aiEvalResult, keywordEvaluations, selectedAgent]);
+
+  const computedScore = aiEvalResult ? aiEvalResult.score : keywordScore;
   const displayScore = scoreOverride !== null ? scoreOverride : computedScore;
   const activeRulesCount = rules.filter((r) => r.enabled).length;
   const evalActiveRulesCount = rulesForEvaluation.filter((r) => r.enabled).length;
@@ -232,6 +311,105 @@ export function ComplianceStudioScreen({
     }, 280);
   };
 
+  const handleBuildAgentFromCondition = async () => {
+    const trimmedCondition = agentConditionInput.trim();
+    if (trimmedCondition.length < 8) {
+      setAgentBuildError('Please describe the condition your AI agent should check.');
+      return;
+    }
+
+    setAgentBuildError(null);
+    setIsBuildingAgent(true);
+    try {
+      const { agent, rules: generatedRules, engine } =
+        await buildAgentFromConditionOnBackend({
+          condition: trimmedCondition,
+          agentName: agentNameInput.trim() || undefined,
+        });
+
+      setAgents((prev) => [agent, ...prev]);
+      setRules((prev) => [...generatedRules, ...prev]);
+      setSelectedAgentId(agent.id);
+      setAiEvalResult(null);
+      setAiEvalError(null);
+      setScoreOverride(null);
+      setDraftRewrites({});
+      setKeptOriginals({});
+      setAgentNameInput('');
+      setAgentConditionInput('');
+      appendLog(
+        'PolicyPilot AI',
+        `Built condition agent "${agent.name}" (${generatedRules.length} rule(s)) via ${engine ?? 'Gemini'}.`
+      );
+      setBannerText(
+        `Agent "${agent.name}" created from your condition (${generatedRules.length} rules). Continue to Step 2 to test it on any proposal.`
+      );
+      onShowToast?.(`Created AI agent "${agent.name}"`);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not build AI agent from that condition.';
+      setAgentBuildError(msg);
+      setBannerText(msg);
+      onShowToast?.(msg);
+    } finally {
+      setIsBuildingAgent(false);
+    }
+  };
+
+  const handleSetSampleCondition = (
+    name: string,
+    condition: string
+  ) => {
+    setAgentNameInput(name);
+    setAgentConditionInput(condition);
+    setAgentBuildError(null);
+  };
+
+  const handleRunLiveAiCheck = async () => {
+    const blocks = activeDoc.content
+      .split(/\n\s*\n/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+    if (blocks.length === 0) {
+      setAiEvalError('Add proposal clauses in Step 2 before running a live AI check.');
+      return;
+    }
+
+    setAiEvalError(null);
+    setIsRunningAiEval(true);
+    try {
+      const result = await evaluateWithAgentOnBackend({
+        docTitle: activeDoc.name,
+        clauses: blocks,
+        agentName: selectedAgent?.name ?? 'PolicyPilot Active Agents',
+        condition: selectedAgent?.condition,
+        rules: rulesForEvaluation.filter((r) => r.enabled),
+      });
+      setAiEvalResult(result);
+      setScoreOverride(null);
+      setDraftRewrites({});
+      setKeptOriginals({});
+      appendLog(
+        selectedAgent?.name ?? 'PolicyPilot AI',
+        `Live Gemini check on "${activeDoc.name}" -> Score ${result.score}/100. ${result.summary}`
+      );
+      setBannerText(
+        `Live AI Check (${selectedAgent?.name ?? 'All Agents'}): Score ${result.score}/100 — ${result.summary}`
+      );
+      onShowToast?.(`Live AI check complete (Score: ${result.score}/100)`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Live AI check failed.';
+      setAiEvalError(msg);
+      setBannerText(msg);
+      onShowToast?.(msg);
+    } finally {
+      setIsRunningAiEval(false);
+    }
+  };
+
   const handleDeleteAgent = (agentId: string) => {
     const target = agents.find((a) => a.id === agentId);
     setAgents((prev) => prev.filter((a) => a.id !== agentId));
@@ -239,7 +417,11 @@ export function ComplianceStudioScreen({
     if (selectedAgentId === agentId) {
       setSelectedAgentId('all');
     }
+    setAiEvalResult(null);
     setScoreOverride(null);
+    if (target?.sourceType === 'condition') {
+      void deleteCustomAgentOnBackend(agentId);
+    }
     if (target) {
       appendLog('PolicyPilot', `Removed Policy Agent "${target.name}" and its rules.`);
       onShowToast?.(`Removed "${target.name}"`);
@@ -431,6 +613,8 @@ export function ComplianceStudioScreen({
   // ==================== STEP 2 HANDLERS ====================
   const handleSelectDoc = (docId: string) => {
     setActiveDocId(docId);
+    setAiEvalResult(null);
+    setAiEvalError(null);
     setDraftRewrites({});
     setKeptOriginals({});
     setScoreOverride(null);
@@ -454,6 +638,8 @@ export function ComplianceStudioScreen({
     setDocuments((prev) =>
       prev.map((d) => (d.id === activeDoc.id ? { ...d, content } : d))
     );
+    setAiEvalResult(null);
+    setAiEvalError(null);
     setDraftRewrites({});
     setKeptOriginals({});
     setScoreOverride(null);
@@ -465,9 +651,36 @@ export function ComplianceStudioScreen({
     if (!file) return;
 
     setIsParsingDocFile(true);
-    setBannerText(`Extracting text from "${file.name}"...`);
+    setBannerText(`Loading "${file.name}"...`);
 
     try {
+      const isImage =
+        file.type.startsWith('image/') && !file.type.includes('svg');
+      if (isImage) {
+        const newDoc: StudioDocument = {
+          id: `doc-up-${Date.now()}`,
+          name: file.name,
+          tag: 'IMAGE',
+          content: '',
+          originalFile: file,
+          formatLabel: 'IMAGE',
+        };
+        setDocuments((prev) => [newDoc, ...prev]);
+        setActiveDocId(newDoc.id);
+        setDocViewMode('original');
+        setAiEvalResult(null);
+        setAiEvalError(null);
+        setDraftRewrites({});
+        setKeptOriginals({});
+        setScoreOverride(null);
+        appendLog('Worker Agent', `Uploaded image "${file.name}" for preview.`);
+        setBannerText(
+          `Loaded "${file.name}". Switch to "Edit Clauses" to add text for automated compliance checks.`
+        );
+        onShowToast?.(`Loaded "${file.name}"`);
+        return;
+      }
+
       const parsed = await extractTextFromUploadedFile(file);
       const newDoc: StudioDocument = {
         id: `doc-up-${Date.now()}`,
@@ -476,9 +689,15 @@ export function ComplianceStudioScreen({
           ? `${parsed.formatLabel} · ${parsed.pageCount}p`
           : parsed.formatLabel,
         content: parsed.text,
+        originalFile: file,
+        formatLabel: parsed.formatLabel,
+        pageCount: parsed.pageCount,
       };
       setDocuments((prev) => [newDoc, ...prev]);
       setActiveDocId(newDoc.id);
+      setDocViewMode('original');
+      setAiEvalResult(null);
+      setAiEvalError(null);
       setDraftRewrites({});
       setKeptOriginals({});
       setScoreOverride(null);
@@ -486,7 +705,7 @@ export function ComplianceStudioScreen({
         'Worker Agent',
         `Uploaded ${parsed.formatLabel} proposal "${file.name}" (${parsed.text.length} chars).`
       );
-      setBannerText(`Loaded "${file.name}" (${parsed.formatLabel}). Ready to check.`);
+      setBannerText(`Loaded "${file.name}" (${parsed.formatLabel}). Showing original file preview.`);
       onShowToast?.(`Loaded "${file.name}"`);
     } catch (err) {
       const msg =
@@ -502,6 +721,8 @@ export function ComplianceStudioScreen({
 
   const handleSelectAgent = (agentId: string) => {
     setSelectedAgentId(agentId);
+    setAiEvalResult(null);
+    setAiEvalError(null);
     setDraftRewrites({});
     setKeptOriginals({});
     setScoreOverride(null);
@@ -560,17 +781,49 @@ export function ComplianceStudioScreen({
     delete nextKept[clauseIndex];
     setKeptOriginals(nextKept);
 
-    const previewEval = evaluateStudioDocument(
-      { ...activeDoc, content: nextContent },
-      rulesForEvaluation
-    );
-    const remaining = previewEval.evaluations.filter(
-      (item) => item.status !== 'compliant'
-    ).length;
-    if (remaining === 0 && previewEval.score < 97) {
-      setScoreOverride(97);
-    } else {
+    if (aiEvalResult) {
+      const nextClauses = aiEvalResult.clauses.map((c) =>
+        c.index === clauseIndex
+          ? {
+              ...c,
+              status: 'compliant' as const,
+              rationale: 'Updated with approved AI rewrite.',
+              suggestedRewrite: rewriteText,
+            }
+          : c
+      );
+      const remainingViolations = nextClauses.filter(
+        (c) => c.status === 'violation'
+      ).length;
+      const remainingWarnings = nextClauses.filter(
+        (c) => c.status === 'warning'
+      ).length;
+      const nextScore =
+        remainingViolations === 0 && remainingWarnings === 0
+          ? 97
+          : Math.max(
+              0,
+              Math.min(100, 100 - remainingViolations * 22 - remainingWarnings * 10)
+            );
+      setAiEvalResult({
+        ...aiEvalResult,
+        score: nextScore,
+        clauses: nextClauses,
+      });
       setScoreOverride(null);
+    } else {
+      const previewEval = evaluateStudioDocument(
+        { ...activeDoc, content: nextContent },
+        rulesForEvaluation
+      );
+      const remaining = previewEval.evaluations.filter(
+        (item) => item.status !== 'compliant'
+      ).length;
+      if (remaining === 0 && previewEval.score < 97) {
+        setScoreOverride(97);
+      } else {
+        setScoreOverride(null);
+      }
     }
 
     appendLog(
@@ -625,15 +878,35 @@ export function ComplianceStudioScreen({
     setDraftRewrites({});
     setKeptOriginals({});
 
-    const previewEval = evaluateStudioDocument(
-      { ...activeDoc, content: nextContent },
-      rulesForEvaluation
-    );
-    if (
-      previewEval.evaluations.filter((e) => e.status !== 'compliant').length ===
-      0
-    ) {
-      setScoreOverride(97);
+    if (aiEvalResult) {
+      const flaggedSet = new Set(flaggedIndices);
+      const nextClauses = aiEvalResult.clauses.map((c) =>
+        flaggedSet.has(c.index)
+          ? {
+              ...c,
+              status: 'compliant' as const,
+              rationale: 'Updated with approved AI rewrite.',
+              suggestedRewrite: blocks[c.index] ?? c.suggestedRewrite,
+            }
+          : c
+      );
+      setAiEvalResult({
+        ...aiEvalResult,
+        score: 97,
+        clauses: nextClauses,
+      });
+      setScoreOverride(null);
+    } else {
+      const previewEval = evaluateStudioDocument(
+        { ...activeDoc, content: nextContent },
+        rulesForEvaluation
+      );
+      if (
+        previewEval.evaluations.filter((e) => e.status !== 'compliant').length ===
+        0
+      ) {
+        setScoreOverride(97);
+      }
     }
 
     appendLog(
@@ -653,6 +926,10 @@ export function ComplianceStudioScreen({
     setPendingAiRule(null);
     setAgentNameInput('');
     setAgentPolicyText('');
+    setAgentConditionInput('');
+    setAgentBuildError(null);
+    setAiEvalResult(null);
+    setAiEvalError(null);
     setDraftRewrites({});
     setKeptOriginals({});
     setScoreOverride(null);
@@ -841,101 +1118,251 @@ export function ComplianceStudioScreen({
           {/* Policy Document Upload & AI Agent Builder */}
           <div className="rounded-3xl border border-indigo-500/30 dark:border-indigo-400/25 bg-white dark:bg-[#111827]/90 p-6 shadow-sm">
             <div className="grid gap-6 xl:grid-cols-12 items-start">
-              {/* Left: Upload Policy & Name Agent */}
+              {/* Left: Build AI Agent from Condition OR Policy Document */}
               <div className="xl:col-span-7 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-white/10 pb-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-3.5">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-600 dark:text-indigo-300">
-                      <Bot className="h-5 w-5" />
+                      <Sparkles className="h-5 w-5" />
                     </div>
                     <div>
                       <h2 className="text-base font-extrabold">
-                        Create a Policy Agent from a Document
+                        Create an AI Checking Agent
                       </h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Upload or paste your company policy, name the agent, and AI extracts the rules automatically.
+                        Just tell the AI what condition to enforce, or upload a policy document.
                       </p>
                     </div>
                   </div>
-                </div>
 
-                <div className="grid gap-3 sm:grid-cols-2 items-end">
-                  <div>
-                    <label
-                      htmlFor="studio-agent-name"
-                      className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                    >
-                      1. Name Your Agent
-                    </label>
-                    <input
-                      id="studio-agent-name"
-                      type="text"
-                      value={agentNameInput}
-                      onChange={(e) => setAgentNameInput(e.target.value)}
-                      placeholder="e.g., Vendor Security Guard"
-                      className="w-full rounded-xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] px-3.5 py-2.5 text-sm font-medium focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600/10 px-3.5 py-2.5 text-xs font-semibold text-indigo-700 dark:text-indigo-200 ring-1 ring-indigo-500/35 hover:bg-indigo-600/20 transition">
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>{isParsingPolicyFile ? 'Reading File...' : 'Upload Policy File'}</span>
-                      <input
-                        type="file"
-                        disabled={isParsingPolicyFile}
-                        onChange={handleUploadAgentPolicyFile}
-                        className="hidden"
-                      />
-                    </label>
+                  <div className="inline-flex rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-[#080C14] p-1">
                     <button
                       type="button"
-                      onClick={handleLoadSamplePolicyDoc}
-                      className="cursor-pointer rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                      onClick={() => {
+                        setAgentBuilderMode('condition');
+                        setAgentBuildError(null);
+                      }}
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        agentBuilderMode === 'condition'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
                     >
-                      Load Sample Policy
+                      Describe Condition
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgentBuilderMode('document');
+                        setAgentBuildError(null);
+                      }}
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        agentBuilderMode === 'document'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      From Document
                     </button>
                   </div>
                 </div>
 
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <label
-                      htmlFor="studio-agent-policy-text"
-                      className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                    >
-                      2. Policy Document Content (PDF, Word, Text, or Any Format)
-                    </label>
-                    {agentPolicyText.trim() && (
-                      <span className="font-mono text-[11px] text-indigo-600 dark:text-indigo-300">
-                        {agentPolicyDocName}
-                      </span>
-                    )}
-                  </div>
-                  <textarea
-                    id="studio-agent-policy-text"
-                    rows={5}
-                    value={agentPolicyText}
-                    onChange={(e) => setAgentPolicyText(e.target.value)}
-                    placeholder="Upload a PDF, Word (.doc / .docx), RTF, ODT, TXT, or Markdown policy file above—or paste your policy rules here..."
-                    className="w-full rounded-2xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] p-3.5 text-xs sm:text-sm leading-relaxed focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
+                {agentBuilderMode === 'condition' ? (
+                  <div className="space-y-4">
+                    <div>
+                      <label
+                        htmlFor="studio-agent-name"
+                        className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                      >
+                        Agent Name <span className="normal-case opacity-75">(optional — AI can name it)</span>
+                      </label>
+                      <input
+                        id="studio-agent-name"
+                        type="text"
+                        value={agentNameInput}
+                        onChange={(e) => setAgentNameInput(e.target.value)}
+                        placeholder="e.g., Vendor Retention Guard"
+                        className="w-full rounded-xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] px-3.5 py-2.5 text-sm font-medium focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    The AI builds rules from this policy so you can pick this agent in Step 2.
-                  </span>
-                  <button
-                    type="button"
-                    disabled={isBuildingAgent}
-                    onClick={handleBuildAgentFromPolicy}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60 transition"
-                  >
-                    <Bot className="h-4 w-4" />
-                    {isBuildingAgent ? 'Building Agent...' : 'Create Policy Agent'}
-                  </button>
-                </div>
+                    <div>
+                      <label
+                        htmlFor="studio-agent-condition"
+                        className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                      >
+                        Tell the AI What Condition to Check
+                      </label>
+                      <textarea
+                        id="studio-agent-condition"
+                        rows={4}
+                        value={agentConditionInput}
+                        onChange={(e) => {
+                          setAgentConditionInput(e.target.value);
+                          if (agentBuildError) setAgentBuildError(null);
+                        }}
+                        placeholder="e.g., Reject any vendor clause that keeps our data longer than 30 days after termination, shares customer emails with third parties, or takes more than 24 hours to report a breach."
+                        className="w-full rounded-2xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] p-3.5 text-xs sm:text-sm leading-relaxed focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[10px] uppercase text-slate-400 mr-1">
+                        Try:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSetSampleCondition(
+                            'Retention & AI Guard',
+                            'Block any clause that lets a vendor keep customer data longer than 30 days after termination, use our data for AI model training, or transfer data overseas without prior written approval.'
+                          )
+                        }
+                        className="cursor-pointer rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-2.5 py-1 text-[11px] font-medium hover:border-indigo-500/40"
+                      >
+                        30-Day Deletion &amp; No AI Training
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSetSampleCondition(
+                            'Payment & Refund Auditor',
+                            'Flag any contract that requires full payment upfront without a refund guarantee, allows unilateral price increases without 60 days notice, or locks us into auto-renewal longer than 12 months.'
+                          )
+                        }
+                        className="cursor-pointer rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-2.5 py-1 text-[11px] font-medium hover:border-indigo-500/40"
+                      >
+                        Strict Payment &amp; Refund SLA
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSetSampleCondition(
+                            'Marketing Claims Checker',
+                            'Flag any marketing or product copy that guarantees 100% results, makes unverified medical or legal claims, or omits required user disclaimers.'
+                          )
+                        }
+                        className="cursor-pointer rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-2.5 py-1 text-[11px] font-medium hover:border-indigo-500/40"
+                      >
+                        No Unverified Marketing Claims
+                      </button>
+                    </div>
+
+                    {agentBuildError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
+                      >
+                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                        <span>{agentBuildError}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        AI converts your condition into an agent with rules, triggers, and rewrites.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBuildingAgent}
+                        onClick={handleBuildAgentFromCondition}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60 transition"
+                      >
+                        {isBuildingAgent ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Creating Agent with AI...
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-4 w-4" />
+                            Create AI Agent
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2 items-end">
+                      <div>
+                        <label
+                          htmlFor="studio-agent-name-doc"
+                          className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                          1. Name Your Agent
+                        </label>
+                        <input
+                          id="studio-agent-name-doc"
+                          type="text"
+                          value={agentNameInput}
+                          onChange={(e) => setAgentNameInput(e.target.value)}
+                          placeholder="e.g., Vendor Security Guard"
+                          className="w-full rounded-xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] px-3.5 py-2.5 text-sm font-medium focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600/10 px-3.5 py-2.5 text-xs font-semibold text-indigo-700 dark:text-indigo-200 ring-1 ring-indigo-500/35 hover:bg-indigo-600/20 transition">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{isParsingPolicyFile ? 'Reading File...' : 'Upload Policy File'}</span>
+                          <input
+                            type="file"
+                            disabled={isParsingPolicyFile}
+                            onChange={handleUploadAgentPolicyFile}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleLoadSamplePolicyDoc}
+                          className="cursor-pointer rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                        >
+                          Load Sample Policy
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <label
+                          htmlFor="studio-agent-policy-text"
+                          className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                          2. Policy Document Content (PDF, Word, Text, or Any Format)
+                        </label>
+                        {agentPolicyText.trim() && (
+                          <span className="font-mono text-[11px] text-indigo-600 dark:text-indigo-300">
+                            {agentPolicyDocName}
+                          </span>
+                        )}
+                      </div>
+                      <textarea
+                        id="studio-agent-policy-text"
+                        rows={5}
+                        value={agentPolicyText}
+                        onChange={(e) => setAgentPolicyText(e.target.value)}
+                        placeholder="Upload a PDF, Word (.doc / .docx), RTF, ODT, TXT, or Markdown policy file above—or paste your policy rules here..."
+                        className="w-full rounded-2xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] p-3.5 text-xs sm:text-sm leading-relaxed focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        Extracts rules from this policy so you can pick this agent in Step 2.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBuildingAgent}
+                        onClick={handleBuildAgentFromPolicy}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60 transition"
+                      >
+                        <Bot className="h-4 w-4" />
+                        {isBuildingAgent ? 'Building Agent...' : 'Create Policy Agent'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Right: Saved Policy Agents */}
@@ -972,7 +1399,11 @@ export function ComplianceStudioScreen({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Shield className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                              {agent.sourceType === 'condition' ? (
+                                <Sparkles className="h-3.5 w-3.5 text-violet-500 shrink-0" />
+                              ) : (
+                                <Shield className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                              )}
                               <span className="truncate text-sm font-bold">
                                 {agent.name}
                               </span>
@@ -1598,17 +2029,62 @@ export function ComplianceStudioScreen({
                     className="flex-1 max-w-sm rounded-lg border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] px-3 py-1.5 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-300 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
-                <span className="font-mono text-xs text-slate-500 tabular-nums">
-                  {evaluations.length} clause{evaluations.length === 1 ? '' : 's'}
-                </span>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <div
+                    role="tablist"
+                    aria-label="Document view mode"
+                    className="inline-flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-[#080C14] p-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={docViewMode === 'original'}
+                      onClick={() => setDocViewMode('original')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                        docViewMode === 'original'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Original File
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={docViewMode === 'edit'}
+                      onClick={() => setDocViewMode('edit')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                        docViewMode === 'edit'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit Clauses
+                    </button>
+                  </div>
+                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                    {evaluations.length} clause{evaluations.length === 1 ? '' : 's'}
+                  </span>
+                </div>
               </div>
 
-              <textarea
-                rows={16}
-                value={activeDoc.content}
-                onChange={(e) => handleUpdateDocContent(e.target.value)}
-                className="mt-4 w-full rounded-2xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] p-4 font-mono text-xs sm:text-sm leading-relaxed focus:border-indigo-500 focus:outline-none"
-              />
+              {docViewMode === 'original' ? (
+                <OriginalFileViewer
+                  file={activeDoc.originalFile}
+                  fileName={activeDoc.name}
+                  formatLabel={activeDoc.formatLabel}
+                  content={activeDoc.content}
+                />
+              ) : (
+                <textarea
+                  rows={16}
+                  value={activeDoc.content}
+                  onChange={(e) => handleUpdateDocContent(e.target.value)}
+                  className="mt-4 w-full rounded-2xl border border-slate-300 dark:border-white/10 bg-slate-50 dark:bg-[#080C14] p-4 font-mono text-xs sm:text-sm leading-relaxed focus:border-indigo-500 focus:outline-none"
+                />
+              )}
             </div>
           </div>
         </section>
@@ -1650,6 +2126,24 @@ export function ComplianceStudioScreen({
               </select>
               <button
                 type="button"
+                disabled={isRunningAiEval}
+                onClick={handleRunLiveAiCheck}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-600/25 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60 transition"
+              >
+                {isRunningAiEval ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Checking with AI...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Run Live AI Check
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveStep(1)}
                 className="cursor-pointer rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 px-4 py-2.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition"
               >
@@ -1686,6 +2180,35 @@ export function ComplianceStudioScreen({
               )}
             </div>
           </div>
+
+          {aiEvalError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{aiEvalError}</span>
+            </div>
+          )}
+
+          {aiEvalResult && (
+            <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/[0.06] px-4 py-3 text-xs text-indigo-900 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-indigo-500 shrink-0" />
+                <span>
+                  <strong>Live AI Check ({aiEvalResult.engine ?? 'Gemini'}):</strong>{' '}
+                  {aiEvalResult.summary}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setAiEvalResult(null)}
+                className="font-semibold text-indigo-600 dark:text-indigo-300 hover:underline cursor-pointer"
+              >
+                Reset to rule scan
+              </button>
+            </div>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-12 items-start">
             {/* Marked Clauses & AI Rewrite Cards */}

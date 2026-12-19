@@ -57,9 +57,14 @@ export function getBackendEndpoints() {
     authRegister: `${base}/auth/register`,
     authLogout: `${base}/auth/logout`,
     authMe: `${base}/auth/me`,
+    authDevSwitch: `${base}/auth/dev-switch`,
     rules: `${base}/rules`,
     proposals: `${base}/proposals`,
     evaluateProposal: `${base}/proposals/evaluate`,
+    draftProposal: `${base}/proposals/draft`,
+    agents: `${base}/agents`,
+    buildAgent: `${base}/agents/build`,
+    evaluateAgent: `${base}/agents/evaluate`,
     rewriteClause: `${base}/proposals/rewrite`,
     auditLogs: `${base}/audit-logs`,
     account: `${base}/account`,
@@ -74,26 +79,34 @@ export async function testBackendConnection(): Promise<{
   const { health } = getBackendEndpoints();
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2500);
+    const timer = window.setTimeout(() => controller.abort(), 3000);
     const res = await fetch(health, {
       method: 'GET',
       signal: controller.signal,
     });
     window.clearTimeout(timer);
     if (res.ok) {
+      const data = (await res.json()) as {
+        aiConfigured?: boolean;
+        model?: string;
+        activeRulesCount?: number;
+      };
+      const aiNote = data.aiConfigured
+        ? `Live AI ready (${data.model ?? 'gemini-helium'}).`
+        : 'Add GEMINI_API_KEY in Settings > Secrets to enable live AI auditing.';
       return {
         connected: true,
-        message: `Connected to backend at ${health} (HTTP ${res.status}).`,
+        message: `Connected to backend (${data.activeRulesCount ?? 0} active rules). ${aiNote}`,
       };
     }
     return {
       connected: false,
-      message: `Backend responded with HTTP ${res.status} at ${health}. Using local frontend mode until routes are mounted.`,
+      message: `Backend responded with HTTP ${res.status} at ${health}.`,
     };
   } catch {
     return {
       connected: false,
-      message: `No live server detected at ${health} yet. Configure VITE_API_BASE_URL or mount your backend /api/* routes.`,
+      message: `No live server detected at ${health}.`,
     };
   }
 }
