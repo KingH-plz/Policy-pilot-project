@@ -3,15 +3,20 @@ import {
   Activity,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
   Database,
   LogIn,
   LogOut,
+  Moon,
+  Palette,
   Server,
   Shield,
   ShieldCheck,
+  Sun,
   User,
   UserCheck,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -22,6 +27,9 @@ import {
   testBackendConnection,
 } from '../services/backendConfig';
 import { AuthUser, UserRole } from '../types/compliance';
+import { COLOR_SCHEMES, ColorSchemeId } from '../services/colorThemes';
+
+export type SettingsTab = 'account' | 'appearance' | 'usage' | 'backend';
 
 interface SettingsModalProps {
   open: boolean;
@@ -36,9 +44,16 @@ interface SettingsModalProps {
   activeRulesCount: number;
   proposalsCheckedCount: number;
   onShowToast: (msg: string) => void;
+  colorScheme: ColorSchemeId;
+  onChangeColorScheme: (scheme: ColorSchemeId) => void;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+  audioGuideEnabled: boolean;
+  onToggleAudioGuide: () => void;
+  robotVisible: boolean;
+  onSetRobotVisible: (visible: boolean) => void;
+  initialTab?: SettingsTab;
 }
-
-type SettingsTab = 'account' | 'usage' | 'backend';
 
 export function SettingsModal({
   open,
@@ -53,10 +68,25 @@ export function SettingsModal({
   activeRulesCount,
   proposalsCheckedCount,
   onShowToast,
+  colorScheme,
+  onChangeColorScheme,
+  darkMode,
+  onToggleDarkMode,
+  audioGuideEnabled,
+  onToggleAudioGuide,
+  robotVisible,
+  onSetRobotVisible,
+  initialTab = 'account',
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<SettingsTab>('account');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [draftAccount, setDraftAccount] = useState<AccountProfile>(account);
   const [apiBaseInput, setApiBaseInput] = useState<string>(() => getApiBaseUrl());
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+    }
+  }, [initialTab, open]);
 
   useEffect(() => {
     if (open) {
@@ -195,6 +225,19 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
             >
               <User className="h-4 w-4" />
               Account Details
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('appearance')}
+              className={`flex-1 md:flex-none w-auto md:w-full px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold flex items-center justify-center md:justify-start gap-2 whitespace-nowrap transition cursor-pointer ${
+                tab === 'appearance'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <Palette className="h-4 w-4" />
+              Color Schemes
             </button>
 
             <button
@@ -397,6 +440,165 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
                   </button>
                 </div>
               </form>
+            )}
+
+            {tab === 'appearance' && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Choose Your Color Scheme &amp; Background
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      10 curated themes that update the page background color, ambient glow, cards, buttons, and highlights instantly.
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                    {COLOR_SCHEMES.length} Themes
+                  </span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {COLOR_SCHEMES.map((scheme) => {
+                    const active = colorScheme === scheme.id;
+                    const previewBg = darkMode ? scheme.bgDarkSwatch : scheme.bgLightSwatch;
+                    return (
+                      <button
+                        key={scheme.id}
+                        type="button"
+                        onClick={() => {
+                          onChangeColorScheme(scheme.id);
+                          onShowToast(`Switched theme to ${scheme.name}`);
+                        }}
+                        className={`group relative rounded-2xl border p-3.5 text-left transition cursor-pointer ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-500/[0.08] ring-2 ring-indigo-500/30 shadow-md'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-600 hover:-translate-y-0.5'
+                        }`}
+                      >
+                        {/* Live mini background + accent preview strip */}
+                        <div
+                          className="mb-3 h-10 w-full rounded-xl border border-black/10 dark:border-white/10 p-2 flex items-center justify-between overflow-hidden"
+                          style={{
+                            backgroundColor: previewBg,
+                            backgroundImage: `radial-gradient(circle at 18% 50%, ${scheme.glowRgba}, transparent 62%)`,
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-3.5 w-3.5 rounded-md shadow-sm"
+                              style={{ backgroundColor: scheme.primarySwatch }}
+                            />
+                            <span
+                              className="h-2 w-10 rounded-full opacity-80"
+                              style={{ backgroundColor: scheme.secondarySwatch }}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1" title="Light & dark background swatches">
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-black/15"
+                              style={{ backgroundColor: scheme.bgLightSwatch }}
+                            />
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-white/20"
+                              style={{ backgroundColor: scheme.bgDarkSwatch }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {scheme.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {scheme.tagline}
+                            </div>
+                          </div>
+                          {active && (
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white shadow-sm">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Display Mode + Robot & Audio Assistant */}
+                <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold">Display Mode</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {darkMode ? 'Dark canvas' : 'Light canvas'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onToggleDarkMode}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-semibold hover:border-indigo-500/50 cursor-pointer"
+                    >
+                      {darkMode ? (
+                        <>
+                          <Sun className="h-3.5 w-3.5 text-amber-400" />
+                          Light
+                        </>
+                      ) : (
+                        <>
+                          <Moon className="h-3.5 w-3.5 text-slate-700" />
+                          Dark
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold">Audio Hover Guide</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Robot narrates hovered items
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onToggleAudioGuide}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                        audioGuideEnabled
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      {audioGuideEnabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Compass className="h-4 w-4 text-indigo-500" />
+                    <div>
+                      <div className="text-xs font-bold">Roaming Robot Assistant</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Keep the PolicyPilot robot floating across every screen
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSetRobotVisible(!robotVisible)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer transition ${
+                      robotVisible
+                        ? 'bg-indigo-600 text-white'
+                        : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {robotVisible ? 'Shown' : 'Hidden'}
+                  </button>
+                </div>
+              </div>
             )}
 
             {tab === 'usage' && (

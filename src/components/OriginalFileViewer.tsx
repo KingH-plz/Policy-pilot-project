@@ -19,6 +19,9 @@ interface OriginalFileViewerProps {
   fileName: string;
   formatLabel?: string;
   content: string;
+  hasEdits?: boolean;
+  isExporting?: boolean;
+  onDownloadEdited?: () => void;
 }
 
 const ALLOWED_TAGS = new Set([
@@ -511,6 +514,9 @@ export function OriginalFileViewer({
   fileName,
   formatLabel,
   content,
+  hasEdits,
+  isExporting,
+  onDownloadEdited,
 }: OriginalFileViewerProps) {
   const [zoom, setZoom] = useState(1);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -613,6 +619,22 @@ export function OriginalFileViewer({
             </div>
           )}
 
+          {hasEdits && onDownloadEdited && (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={onDownloadEdited}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm hover:bg-emerald-500 disabled:opacity-60 transition cursor-pointer"
+            >
+              {isExporting ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Download className="h-3 w-3" />
+              )}
+              <span>Download Edited .{badgeLabel === 'IMAGE' ? 'PNG' : badgeLabel}</span>
+            </button>
+          )}
+
           {file && objectUrl && (
             <a
               href={objectUrl}
@@ -620,7 +642,7 @@ export function OriginalFileViewer({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-500/50 transition"
             >
               <Download className="h-3 w-3" />
-              <span>Download Original</span>
+              <span>{hasEdits ? 'Original' : 'Download Original'}</span>
             </a>
           )}
         </div>

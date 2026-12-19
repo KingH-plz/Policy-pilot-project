@@ -69,7 +69,14 @@ import { KnowledgeBaseScreen } from './components/KnowledgeBaseScreen';
 import { AuditLogScreen } from './components/AuditLogScreen';
 import { ExportReportModal } from './components/ExportReportModal';
 import { CommandPalette } from './components/CommandPalette';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, SettingsTab } from './components/SettingsModal';
+import { RobotCompanion } from './components/RobotCompanion';
+import {
+  applyColorScheme,
+  ColorSchemeId,
+  getColorSchemeMeta,
+  loadSavedColorScheme,
+} from './services/colorThemes';
 
 const THEME_STORAGE_KEY = 'policypilot_theme';
 
@@ -105,6 +112,13 @@ export default function App() {
   } | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] =
+    useState<SettingsTab>('account');
+  const [colorScheme, setColorScheme] = useState<ColorSchemeId>(() =>
+    loadSavedColorScheme()
+  );
+  const [audioGuideEnabled, setAudioGuideEnabled] = useState(false);
+  const [robotVisible, setRobotVisible] = useState(true);
   const [session, setSession] = useState<AuthSession | null>(() =>
     getCurrentSession()
   );
@@ -113,6 +127,20 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [activeGraphNode, setActiveGraphNode] = useState('policy');
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    applyColorScheme(colorScheme);
+  }, [colorScheme]);
+
+  const activeSchemeMeta = useMemo(
+    () => getColorSchemeMeta(colorScheme),
+    [colorScheme]
+  );
+
+  const openSettingsTab = useCallback((tab: SettingsTab) => {
+    setSettingsInitialTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   const currentUser = session?.user ?? null;
   const currentRole: UserRole = currentUser?.role ?? 'reviewer';
@@ -484,42 +512,91 @@ export default function App() {
     [showToast]
   );
 
+  const sharedSettingsAndRobot = (
+    <>
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        account={account}
+        currentUser={currentUser}
+        userRole={currentRole}
+        onSaveAccount={handleSaveAccount}
+        onSwitchRoleDev={handleSwitchRoleDev}
+        onOpenLogin={() => setScreen('login')}
+        onLogout={handleLogout}
+        activeRulesCount={regulations.filter((r) => r.status === 'Active').length}
+        proposalsCheckedCount={proposalsCheckedCount}
+        onShowToast={showToast}
+        colorScheme={colorScheme}
+        onChangeColorScheme={setColorScheme}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        audioGuideEnabled={audioGuideEnabled}
+        onToggleAudioGuide={() => setAudioGuideEnabled((a) => !a)}
+        robotVisible={robotVisible}
+        onSetRobotVisible={setRobotVisible}
+        initialTab={settingsInitialTab}
+      />
+      <RobotCompanion
+        screen={screen}
+        audioEnabled={audioGuideEnabled}
+        onToggleAudio={() => setAudioGuideEnabled((a) => !a)}
+        visible={robotVisible}
+        onSetVisible={setRobotVisible}
+        onOpenThemes={() => openSettingsTab('appearance')}
+      />
+    </>
+  );
+
   if (screen === 'landing') {
     return (
-      <LandingScreen
-        onEnterStudio={() => setScreen('studio')}
-        onEnterWorkspace={() => setScreen('workspace')}
-        onOpenLogin={() => setScreen('login')}
-        onOpenRegister={() => setScreen('register')}
-        onOpenDashboard={() => setScreen('dashboard')}
-        currentUser={currentUser}
-        darkMode={darkMode}
-        setDarkMode={setDarkMode}
-      />
+      <>
+        <LandingScreen
+          onEnterStudio={() => setScreen('studio')}
+          onEnterWorkspace={() => setScreen('workspace')}
+          onOpenLogin={() => setScreen('login')}
+          onOpenRegister={() => setScreen('register')}
+          onOpenDashboard={() => setScreen('dashboard')}
+          onOpenThemes={() => openSettingsTab('appearance')}
+          audioGuideEnabled={audioGuideEnabled}
+          onToggleAudioGuide={() => setAudioGuideEnabled((a) => !a)}
+          activeSchemeName={activeSchemeMeta.name}
+          currentUser={currentUser}
+          darkMode={darkMode}
+          setDarkMode={setDarkMode}
+        />
+        {sharedSettingsAndRobot}
+      </>
     );
   }
 
   if (screen === 'login') {
     return (
-      <LoginScreen
-        darkMode={darkMode}
-        setDarkMode={setDarkMode}
-        onSuccess={(s) => handleAuthSuccess(s, 'login')}
-        onGoToRegister={() => setScreen('register')}
-        onBackHome={() => setScreen('landing')}
-      />
+      <>
+        <LoginScreen
+          darkMode={darkMode}
+          setDarkMode={setDarkMode}
+          onSuccess={(s) => handleAuthSuccess(s, 'login')}
+          onGoToRegister={() => setScreen('register')}
+          onBackHome={() => setScreen('landing')}
+        />
+        {sharedSettingsAndRobot}
+      </>
     );
   }
 
   if (screen === 'register') {
     return (
-      <RegisterScreen
-        darkMode={darkMode}
-        setDarkMode={setDarkMode}
-        onSuccess={(s) => handleAuthSuccess(s, 'register')}
-        onGoToLogin={() => setScreen('login')}
-        onBackHome={() => setScreen('landing')}
-      />
+      <>
+        <RegisterScreen
+          darkMode={darkMode}
+          setDarkMode={setDarkMode}
+          onSuccess={(s) => handleAuthSuccess(s, 'register')}
+          onGoToLogin={() => setScreen('login')}
+          onBackHome={() => setScreen('landing')}
+        />
+        {sharedSettingsAndRobot}
+      </>
     );
   }
 
@@ -552,7 +629,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#070B14] dark:text-slate-100 flex flex-col relative">
+    <div className="min-h-screen pp-app-bg text-slate-900 dark:text-slate-100 flex flex-col relative">
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <div className="absolute -top-48 left-1/4 h-[420px] w-[620px] rounded-full bg-indigo-500/[0.06] blur-[130px]" />
         <div className="absolute top-1/3 -right-32 h-[360px] w-[360px] rounded-full bg-violet-500/[0.05] blur-[120px]" />
@@ -850,21 +927,8 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* Settings Modal */}
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        account={account}
-        currentUser={currentUser}
-        userRole={currentRole}
-        onSaveAccount={handleSaveAccount}
-        onSwitchRoleDev={handleSwitchRoleDev}
-        onOpenLogin={() => setScreen('login')}
-        onLogout={handleLogout}
-        activeRulesCount={regulations.filter((r) => r.status === 'Active').length}
-        proposalsCheckedCount={proposalsCheckedCount}
-        onShowToast={showToast}
-      />
+      {/* Settings Modal & Roaming Robot Companion */}
+      {sharedSettingsAndRobot}
     </div>
   );
 }

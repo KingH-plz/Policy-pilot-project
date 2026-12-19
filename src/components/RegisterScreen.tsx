@@ -90,7 +90,7 @@ export function RegisterScreen({
   };
 
   return (
-    <div className="min-h-screen relative overflow-hidden bg-[#F6F7FB] text-slate-900 dark:bg-[#060913] dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen relative overflow-hidden pp-app-bg text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Ambient background */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-48 -left-40 h-[520px] w-[520px] rounded-full bg-indigo-500/20 blur-[130px]" />

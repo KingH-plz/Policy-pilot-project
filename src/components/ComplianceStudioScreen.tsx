@@ -39,6 +39,12 @@ import {
   fetchCustomAgentsFromBackend,
 } from '../services/apiClient';
 import { extractTextFromUploadedFile } from '../services/documentParser';
+import {
+  AppliedDocumentEdit,
+  exportEditedDocument,
+  getExportFormatLabel,
+  triggerBlobDownload,
+} from '../services/documentExporter';
 import { ComplianceGauge } from './MetricsPrimitives';
 import { OriginalFileViewer } from './OriginalFileViewer';
 
@@ -104,6 +110,15 @@ export function ComplianceStudioScreen({
   const [isParsingPolicyFile, setIsParsingPolicyFile] = useState(false);
   const [isParsingDocFile, setIsParsingDocFile] = useState(false);
   const [docViewMode, setDocViewMode] = useState<'original' | 'edit'>('original');
+  const [isExportingDoc, setIsExportingDoc] = useState(false);
+  const [appliedEditsByDoc, setAppliedEditsByDoc] = useState<
+    Record<string, AppliedDocumentEdit[]>
+  >({});
+  const [initialContentByDoc, setInitialContentByDoc] = useState<
+    Record<string, string>
+  >(() =>
+    Object.fromEntries(STARTER_STUDIO_DOCUMENTS.map((d) => [d.id, d.content]))
+  );
 
   // Step 3: Optional Live Gemini Semantic Audit state
   const [aiEvalResult, setAiEvalResult] = useState<AgentSemanticEvaluationResult | null>(null);
@@ -694,6 +709,8 @@ export function ComplianceStudioScreen({
         pageCount: parsed.pageCount,
       };
       setDocuments((prev) => [newDoc, ...prev]);
+      setInitialContentByDoc((prev) => ({ ...prev, [newDoc.id]: parsed.text }));
+      setAppliedEditsByDoc((prev) => ({ ...prev, [newDoc.id]: [] }));
       setActiveDocId(newDoc.id);
       setDocViewMode('original');
       setAiEvalResult(null);
@@ -764,8 +781,17 @@ export function ComplianceStudioScreen({
       .filter(Boolean);
 
     if (!blocks[clauseIndex]) return;
+    const originalClauseText = blocks[clauseIndex];
     blocks[clauseIndex] = rewriteText;
     const nextContent = blocks.join('\n\n');
+
+    setAppliedEditsByDoc((prev) => ({
+      ...prev,
+      [activeDoc.id]: [
+        ...(prev[activeDoc.id] ?? []),
+        { original: originalClauseText, updated: rewriteText },
+      ],
+    }));
 
     setDocuments((prev) =>
       prev.map((d) =>
@@ -862,12 +888,24 @@ export function ComplianceStudioScreen({
       .map((b) => b.trim())
       .filter(Boolean);
 
+    const newEdits: AppliedDocumentEdit[] = [];
     flaggedIndices.forEach((idx) => {
       const ev = evaluations[idx];
       if (blocks[idx] && ev) {
-        blocks[idx] = (draftRewrites[idx] ?? ev.suggestedRewrite).trim();
+        const nextClause = (draftRewrites[idx] ?? ev.suggestedRewrite).trim();
+        if (nextClause && nextClause !== blocks[idx]) {
+          newEdits.push({ original: blocks[idx], updated: nextClause });
+          blocks[idx] = nextClause;
+        }
       }
     });
+
+    if (newEdits.length > 0) {
+      setAppliedEditsByDoc((prev) => ({
+        ...prev,
+        [activeDoc.id]: [...(prev[activeDoc.id] ?? []), ...newEdits],
+      }));
+    }
 
     const nextContent = blocks.join('\n\n');
     setDocuments((prev) =>
@@ -922,6 +960,10 @@ export function ComplianceStudioScreen({
     setSelectedAgentId('all');
     setRules(INITIAL_RULES.map((r) => ({ ...r })));
     setDocuments(STARTER_STUDIO_DOCUMENTS.map((d) => ({ ...d })));
+    setInitialContentByDoc(
+      Object.fromEntries(STARTER_STUDIO_DOCUMENTS.map((d) => [d.id, d.content]))
+    );
+    setAppliedEditsByDoc({});
     setActiveDocId('doc-risky-dpa');
     setPendingAiRule(null);
     setAgentNameInput('');
@@ -955,16 +997,43 @@ export function ComplianceStudioScreen({
     }
   };
 
-  const handleDownloadFinal = () => {
-    const blob = new Blob([activeDoc.content], {
-      type: 'text/plain;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeDoc.name;
-    a.click();
-    URL.revokeObjectURL(url);
+  const activeDocEdits = appliedEditsByDoc[activeDoc.id] ?? [];
+  const activeDocHasChanges =
+    activeDocEdits.length > 0 ||
+    (initialContentByDoc[activeDoc.id] !== undefined &&
+      initialContentByDoc[activeDoc.id] !== activeDoc.content);
+  const activeExportFormat = getExportFormatLabel(
+    activeDoc.name,
+    activeDoc.formatLabel
+  );
+
+  const handleDownloadFinal = async () => {
+    setIsExportingDoc(true);
+    try {
+      const result = await exportEditedDocument({
+        fileName: activeDoc.name,
+        content: activeDoc.content,
+        originalFile: activeDoc.originalFile,
+        formatLabel: activeDoc.formatLabel,
+        edits: activeDocEdits,
+        hasContentChanged: activeDocHasChanges,
+      });
+      triggerBlobDownload(result.blob, result.filename);
+      const speedNote = `in ${result.durationMs}ms`;
+      const msg = result.notice
+        ? `Downloaded "${result.filename}" (${speedNote}) — ${result.notice}`
+        : `Downloaded "${result.filename}" (${result.formatLabel}, ${speedNote}).`;
+      appendLog('Export', msg);
+      setBannerText(msg);
+      onShowToast?.(`Downloaded "${result.filename}" (${speedNote})`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to export edited document.';
+      setBannerText(msg);
+      onShowToast?.(msg);
+    } finally {
+      setIsExportingDoc(false);
+    }
   };
 
   return (
@@ -2076,6 +2145,9 @@ export function ComplianceStudioScreen({
                   fileName={activeDoc.name}
                   formatLabel={activeDoc.formatLabel}
                   content={activeDoc.content}
+                  hasEdits={activeDocHasChanges}
+                  isExporting={isExportingDoc}
+                  onDownloadEdited={() => void handleDownloadFinal()}
                 />
               ) : (
                 <textarea
@@ -2373,11 +2445,25 @@ export function ComplianceStudioScreen({
                     </button>
                     <button
                       type="button"
-                      onClick={handleDownloadFinal}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 dark:border-white/15 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 dark:hover:bg-white/10"
+                      disabled={isExportingDoc}
+                      onClick={() => void handleDownloadFinal()}
+                      title={`Download ${activeDocHasChanges ? 'edited' : 'original'} document in ${activeExportFormat} format`}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition disabled:opacity-60 ${
+                        activeDocHasChanges
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm'
+                          : 'border border-slate-300 dark:border-white/15 hover:bg-slate-100 dark:hover:bg-white/10'
+                      }`}
                     >
-                      <Download className="h-3 w-3" />
-                      Export
+                      {isExportingDoc ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Download className="h-3 w-3" />
+                      )}
+                      {isExportingDoc
+                        ? 'Exporting...'
+                        : activeDocHasChanges
+                        ? `Download .${activeExportFormat === 'DOC' ? 'DOCX' : activeExportFormat}`
+                        : `Export .${activeExportFormat === 'DOC' ? 'DOCX' : activeExportFormat}`}
                     </button>
                   </div>
                 </div>
