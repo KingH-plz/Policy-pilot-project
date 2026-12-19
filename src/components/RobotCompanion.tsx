@@ -306,11 +306,16 @@ export function RobotCompanion({
   const [tipVisible, setTipVisible] = useState(false);
   const [bubbleOnLeft, setBubbleOnLeft] = useState(true);
   const [speechSupported, setSpeechSupported] = useState(true);
+  const [isDragging, setIsDragging] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const eyeGroupRef = useRef<SVGGElement | null>(null);
   const tourActiveRef = useRef(false);
   const isSpeakingRef = useRef(false);
+  const isDraggingRef = useRef(false);
+  const skipNextDockRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const dragRafRef = useRef<number | null>(null);
 
   const posRef = useRef<{ x: number; y: number }>({
     x: typeof window !== 'undefined' ? Math.max(20, window.innerWidth - 126) : 1120,
@@ -607,7 +612,7 @@ export function RobotCompanion({
     if (reduceMotion) return;
 
     const timer = window.setInterval(() => {
-      if (Date.now() - lastMoveTimeRef.current < 4200) return;
+      if (isDraggingRef.current || Date.now() - lastMoveTimeRef.current < 4200) return;
       const w = window.innerWidth;
       const h = window.innerHeight;
       const perches = [
@@ -623,9 +628,13 @@ export function RobotCompanion({
     return () => window.clearInterval(timer);
   }, [roamEnabled, visible, applyTransform]);
 
-  // Dock neatly when roam is disabled
+  // Dock neatly when roam is disabled via the menu (skip snapping if user dragged the robot manually)
   useEffect(() => {
     if (!roamEnabled && visible) {
+      if (skipNextDockRef.current) {
+        skipNextDockRef.current = false;
+        return;
+      }
       applyTransform(
         Math.max(20, window.innerWidth - 122),
         Math.max(96, window.innerHeight - 132)
@@ -690,7 +699,12 @@ export function RobotCompanion({
 
       // Calmly glide to the opposite margin (throttled so it never jitters or blocks text)
       const now = Date.now();
-      if (roamEnabledRef.current && window.innerWidth >= 768 && now - lastGlideTimeRef.current > 850) {
+      if (
+        !isDraggingRef.current &&
+        roamEnabledRef.current &&
+        window.innerWidth >= 768 &&
+        now - lastGlideTimeRef.current > 850
+      ) {
         lastGlideTimeRef.current = now;
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -755,12 +769,88 @@ export function RobotCompanion({
     };
   }, [panelOpen]);
 
+  const handleRobotPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      // Only initiate dragging with left-click / primary touch (button 0)
+      if (e.button !== 0) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const offsetX = e.clientX - posRef.current.x;
+      const offsetY = e.clientY - posRef.current.y;
+      let latestX = posRef.current.x;
+      let latestY = posRef.current.y;
+      let didDrag = false;
+
+      suppressClickRef.current = false;
+      lastMoveTimeRef.current = Date.now();
+
+      const flushDrag = () => {
+        dragRafRef.current = null;
+        applyTransform(latestX, latestY);
+      };
+
+      const onWindowMove = (ev: PointerEvent) => {
+        if (!didDrag) {
+          const moved = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+          if (moved < 5) return;
+          didDrag = true;
+          suppressClickRef.current = true;
+          isDraggingRef.current = true;
+          setIsDragging(true);
+          setPanelOpen(false);
+        }
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        latestX = Math.min(Math.max(12, ev.clientX - offsetX), Math.max(12, w - 114));
+        latestY = Math.min(Math.max(12, ev.clientY - offsetY), Math.max(12, h - 104));
+        lastMoveTimeRef.current = Date.now();
+        if (dragRafRef.current === null) {
+          dragRafRef.current = window.requestAnimationFrame(flushDrag);
+        }
+      };
+
+      const finishDrag = () => {
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', finishDrag);
+        window.removeEventListener('pointercancel', finishDrag);
+        if (dragRafRef.current !== null) {
+          window.cancelAnimationFrame(dragRafRef.current);
+          dragRafRef.current = null;
+        }
+        if (didDrag) {
+          applyTransform(latestX, latestY);
+          isDraggingRef.current = false;
+          setIsDragging(false);
+          // Keep the robot right where the user dropped it
+          if (roamEnabledRef.current) {
+            skipNextDockRef.current = true;
+            setRoamEnabled(false);
+          }
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
+        }
+      };
+
+      window.addEventListener('pointermove', onWindowMove, { passive: true });
+      window.addEventListener('pointerup', finishDrag);
+      window.addEventListener('pointercancel', finishDrag);
+    },
+    [applyTransform]
+  );
+
   useEffect(() => {
     return () => {
       stopSpeech();
       if (hideTipTimerRef.current !== null) {
         window.clearTimeout(hideTipTimerRef.current);
         hideTipTimerRef.current = null;
+      }
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
       }
     };
   }, [stopSpeech]);
@@ -983,7 +1073,7 @@ export function RobotCompanion({
       className="fixed left-0 top-0 z-[58] select-none will-change-transform"
       style={{
         transform: `translate3d(${Math.round(posRef.current.x)}px, ${Math.round(posRef.current.y)}px, 0)`,
-        transition: 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)',
+        transition: isDragging ? 'none' : 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)',
       }}
     >
       {/* Contextual Speech Bubble */}
@@ -1115,10 +1205,19 @@ export function RobotCompanion({
       <div className="relative companion-bob">
         <button
           type="button"
-          onClick={() => setPanelOpen((o) => !o)}
+          onClick={() => {
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
+            setPanelOpen((o) => !o);
+          }}
+          onPointerDown={handleRobotPointerDown}
           aria-label="Toggle PolicyPilot Robot Assistant controls"
-          title="Click for Audio Hover Guide, Roam/Dock & Color Themes"
-          className="group relative flex h-[88px] w-[106px] items-center justify-center focus:outline-none cursor-pointer"
+          title="Click for controls • Drag to move"
+          className={`group relative flex h-[88px] w-[106px] touch-none items-center justify-center focus:outline-none transition-transform duration-150 ${
+            isDragging ? 'cursor-grabbing scale-105' : 'cursor-grab'
+          }`}
         >
           {/* Ambient Soft Hover Halo */}
           <span

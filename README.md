@@ -10,6 +10,39 @@ PolicyPilot transforms time-consuming manual compliance checks into an automated
 
 ---
 
+## Run & Host in VS Code
+
+Open this folder in VS Code — preconfigured `.vscode/` settings, tasks, and launch profiles are included.
+
+### Option 1: Full-Stack Dev Server (Recommended)
+1. Open the VS Code terminal (`Ctrl+\`` / `Cmd+\``) and install dependencies:
+   ```bash
+   npm install
+   ```
+2. Start the server (or run **Terminal → Run Task → Start PolicyPilot (Dev Server)**):
+   ```bash
+   npm run dev
+   ```
+3. Open `http://localhost:3000` (or press **F5** using the included Chrome launch config).
+4. Optional: copy `.env.example` to `.env` and add `GEMINI_API_KEY` to enable live server-side AI auditing.
+
+### Option 2: Static Hosting with VS Code Live Server
+1. Build the static bundle (already pre-built in `dist/`):
+   ```bash
+   npm run build
+   ```
+2. Install the recommended **Live Server** extension (`ritwickdey.LiveServer`).
+3. Click **Go Live** in the VS Code status bar — `.vscode/settings.json` is preconfigured to serve `/dist` at `http://127.0.0.1:5500`.
+
+### Option 3: Built Preview Server
+```bash
+npm run build
+npm run preview
+```
+Then open `http://localhost:4173`.
+
+---
+
 ## Project Overview
 
 Traditional compliance reviews often require significant time, manual effort, and specialized knowledge. PolicyPilot addresses these challenges through AI-driven automation.
