@@ -1,11 +1,32 @@
 export type AppScreen =
   | 'landing'
+  | 'login'
+  | 'register'
   | 'studio'
   | 'workspace'
   | 'dashboard'
   | 'new'
   | 'knowledge'
   | 'audit';
+
+export type UserRole = 'reviewer' | 'admin';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  organization: string;
+  role: UserRole;
+  plan: string;
+  createdAt: string;
+}
+
+export interface AuthSession {
+  user: AuthUser;
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresAt: string;
+}
 
 export type ViolationStatus = 'open' | 'accepted' | 'edited' | 'rejected';
 

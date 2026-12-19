@@ -1,19 +1,28 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Plus, Search, Sparkles, Upload, X } from 'lucide-react';
+import { Lock, Plus, Search, Shield, Sparkles, Upload, X } from 'lucide-react';
 import { PolicyPilotAPI } from '../services/complianceEngine';
-import { RegulationItem, SemanticSearchResult } from '../types/compliance';
+import {
+  RegulationItem,
+  SemanticSearchResult,
+  UserRole,
+} from '../types/compliance';
 
 interface KnowledgeBaseScreenProps {
   regulations: RegulationItem[];
+  userRole: UserRole;
   onAddRegulation: (reg: RegulationItem) => void;
   onToggleRegulationStatus: (regId: string) => void;
+  onOpenLogin?: () => void;
 }
 
 export function KnowledgeBaseScreen({
   regulations,
+  userRole,
   onAddRegulation,
   onToggleRegulationStatus,
+  onOpenLogin,
 }: KnowledgeBaseScreenProps) {
+  const isAdmin = userRole === 'admin';
   const [semanticQuery, setSemanticQuery] = useState(
     'video call recording consent public chatbot salary promotion scoring'
   );
@@ -46,6 +55,7 @@ export function KnowledgeBaseScreen({
 
   const handleAddPolicy = (e: FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
     if (!newTitle.trim() || !newRuleText.trim()) return;
 
     const keywords = newKeywords
@@ -101,15 +111,51 @@ export function KnowledgeBaseScreen({
             {regulations.filter((r) => r.status === 'Active').length} active rulebooks.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowUploadModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-500/20 transition cursor-pointer whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" />
-          Add Policy Rule
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={() => setShowUploadModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-500/20 transition cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            Add Policy Rule
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <Lock className="h-3.5 w-3.5" />
+            Read-only (Reviewer)
+          </span>
+        )}
       </div>
+
+      {/* Role-based access notice */}
+      {isAdmin ? (
+        <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-4 py-3 text-xs text-violet-800 dark:text-violet-200 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Shield className="h-4 w-4 text-violet-500 shrink-0" />
+            Admin access enabled — you can add new rules and toggle rulebooks between Active and Paused.
+          </span>
+          <span className="font-mono text-[10px] uppercase tracking-wider text-violet-600 dark:text-violet-300">
+            Role: Admin
+          </span>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Lock className="h-4 w-4 text-amber-500 shrink-0" />
+            Reviewer access — you can search active rules and create or evaluate proposals. Only Admins can add or toggle Knowledge Base rules.
+          </span>
+          {onOpenLogin && (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Sign in as Admin
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Live Rule Search Box */}
       <div className="rounded-2xl border border-indigo-500/30 bg-white dark:bg-slate-900/80 backdrop-blur-xl p-5 space-y-4 shadow-sm">
@@ -210,14 +256,26 @@ export function KnowledgeBaseScreen({
                   type="button"
                   role="switch"
                   aria-checked={reg.status === 'Active'}
-                  aria-label={`${reg.status === 'Active' ? 'Pause' : 'Activate'} ${reg.title}`}
-                  onClick={() => onToggleRegulationStatus(reg.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  aria-disabled={!isAdmin}
+                  disabled={!isAdmin}
+                  title={
+                    isAdmin
+                      ? `${reg.status === 'Active' ? 'Pause' : 'Activate'} ${reg.title}`
+                      : 'Admin role required to toggle Knowledge Base rules'
+                  }
+                  aria-label={`${reg.status === 'Active' ? 'Pause' : 'Activate'} ${reg.title}${!isAdmin ? ' (Admin only)' : ''}`}
+                  onClick={() => {
+                    if (isAdmin) onToggleRegulationStatus(reg.id);
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold transition ${
+                    isAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'
+                  } ${
                     reg.status === 'Active'
                       ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                       : 'border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                   }`}
                 >
+                  {!isAdmin && <Lock className="h-2.5 w-2.5" />}
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       reg.status === 'Active' ? 'bg-emerald-500' : 'bg-slate-400'
@@ -258,7 +316,7 @@ export function KnowledgeBaseScreen({
       </div>
 
       {/* Add Rule / Ingest Policy Modal */}
-      {showUploadModal && (
+      {isAdmin && showUploadModal && (
         <div
           className="fixed inset-0 z-[55] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4 animate-fadeIn"
           onMouseDown={(e) => {

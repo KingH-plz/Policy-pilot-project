@@ -8,6 +8,8 @@ interface CommandPaletteProps {
   onNavigate: (screen: AppScreen) => void;
   onOpenSettings: () => void;
   onToggleTheme: () => void;
+  isAuthenticated: boolean;
+  onLogout: () => void;
 }
 
 interface PaletteAction {
@@ -25,6 +27,8 @@ export function CommandPalette({
   onNavigate,
   onOpenSettings,
   onToggleTheme,
+  isAuthenticated,
+  onLogout,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -85,11 +89,37 @@ export function CommandPalette({
       {
         id: 'settings',
         label: 'Open Settings',
-        hint: 'Account, usage, and backend connection',
-        keywords: 'settings account usage backend api preferences',
+        hint: 'Account, role preview, usage, and backend setup',
+        keywords: 'settings account role usage backend api preferences',
         shortcut: '⌘ ,',
         run: onOpenSettings,
       },
+      ...(isAuthenticated
+        ? [
+            {
+              id: 'logout',
+              label: 'Sign Out',
+              hint: 'End your current session',
+              keywords: 'logout sign out exit account session',
+              run: onLogout,
+            },
+          ]
+        : [
+            {
+              id: 'login',
+              label: 'Sign In (Login)',
+              hint: 'Open login screen or test demo roles',
+              keywords: 'login sign in auth account reviewer admin',
+              run: () => onNavigate('login'),
+            },
+            {
+              id: 'register',
+              label: 'Create Account (Register)',
+              hint: 'Register a new reviewer account',
+              keywords: 'register sign up create account reviewer',
+              run: () => onNavigate('register'),
+            },
+          ]),
       {
         id: 'theme',
         label: 'Toggle Dark / Light Theme',
@@ -98,7 +128,7 @@ export function CommandPalette({
         run: onToggleTheme,
       },
     ],
-    [onNavigate, onOpenSettings, onToggleTheme]
+    [isAuthenticated, onLogout, onNavigate, onOpenSettings, onToggleTheme]
   );
 
   const filtered = useMemo(() => {

@@ -21,9 +21,15 @@ import { PolicyPilotLogo } from './PolicyPilotLogo';
 import { PolicyPilotRobot3D } from './PolicyPilotRobot3D';
 import { TeamAvatar } from './TeamAvatar';
 
+import { AuthUser } from '../types/compliance';
+
 interface LandingScreenProps {
   onEnterStudio: () => void;
   onEnterWorkspace: () => void;
+  onOpenLogin: () => void;
+  onOpenRegister: () => void;
+  onOpenDashboard: () => void;
+  currentUser: AuthUser | null;
   darkMode: boolean;
   setDarkMode: (next: boolean) => void;
 }
@@ -107,11 +113,15 @@ const TEAM = [
 export function LandingScreen({
   onEnterStudio,
   onEnterWorkspace,
+  onOpenLogin,
+  onOpenRegister,
+  onOpenDashboard,
+  currentUser,
   darkMode,
   setDarkMode,
 }: LandingScreenProps) {
   const [stepIndex, setStepIndex] = useState(0);
-  const [email, setEmail] = useState('alex.rivera@acmecorp.ai');
+  const [email, setEmail] = useState('alex.rivera@policypilot.ai');
   const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
@@ -240,6 +250,26 @@ export function LandingScreen({
                 <Moon className="h-4 w-4 text-slate-700" />
               )}
             </button>
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={onOpenDashboard}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition cursor-pointer whitespace-nowrap"
+              >
+                Dashboard
+                <span className="hidden lg:inline font-mono text-[10px] uppercase opacity-75">
+                  ({currentUser.role})
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] hover:border-indigo-500/50 transition cursor-pointer whitespace-nowrap"
+              >
+                Sign in
+              </button>
+            )}
             <button
               type="button"
               onClick={onEnterStudio}
@@ -546,6 +576,35 @@ export function LandingScreen({
                     <ShieldCheck className="h-4 w-4" />
                     Go to Agent Workspace
                   </button>
+
+                  {currentUser ? (
+                    <p className="pt-1 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Signed in as{' '}
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {currentUser.fullName}
+                      </span>{' '}
+                      ({currentUser.role})
+                    </p>
+                  ) : (
+                    <p className="pt-1 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={onOpenLogin}
+                        className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        Sign in
+                      </button>
+                      {' · '}
+                      <button
+                        type="button"
+                        onClick={onOpenRegister}
+                        className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        Create account
+                      </button>
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

@@ -1,13 +1,17 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   Activity,
   Check,
   CheckCircle2,
   Copy,
   Database,
+  LogIn,
+  LogOut,
   Server,
+  Shield,
   ShieldCheck,
   User,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -17,12 +21,18 @@ import {
   setApiBaseUrl,
   testBackendConnection,
 } from '../services/backendConfig';
+import { AuthUser, UserRole } from '../types/compliance';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   account: AccountProfile;
+  currentUser: AuthUser | null;
+  userRole: UserRole;
   onSaveAccount: (next: AccountProfile) => void;
+  onSwitchRoleDev: (role: UserRole) => void;
+  onOpenLogin: () => void;
+  onLogout: () => void;
   activeRulesCount: number;
   proposalsCheckedCount: number;
   onShowToast: (msg: string) => void;
@@ -34,7 +44,12 @@ export function SettingsModal({
   open,
   onClose,
   account,
+  currentUser,
+  userRole,
   onSaveAccount,
+  onSwitchRoleDev,
+  onOpenLogin,
+  onLogout,
   activeRulesCount,
   proposalsCheckedCount,
   onShowToast,
@@ -42,6 +57,12 @@ export function SettingsModal({
   const [tab, setTab] = useState<SettingsTab>('account');
   const [draftAccount, setDraftAccount] = useState<AccountProfile>(account);
   const [apiBaseInput, setApiBaseInput] = useState<string>(() => getApiBaseUrl());
+
+  useEffect(() => {
+    if (open) {
+      setDraftAccount(account);
+    }
+  }, [account, open]);
   const [testingConn, setTestingConn] = useState(false);
   const [connResult, setConnResult] = useState<{
     connected: boolean;
@@ -207,7 +228,7 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
           <div className="md:col-span-8 p-4 sm:p-6 overflow-y-auto">
             {tab === 'account' && (
               <form onSubmit={handleSaveProfile} className="space-y-5">
-                <div className="flex items-center gap-4 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60">
+                <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60">
                   <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-bold flex items-center justify-center text-base shrink-0">
                     {initials || 'AR'}
                   </div>
@@ -219,10 +240,91 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
                       {draftAccount.email} · {draftAccount.plan}
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                    <ShieldCheck className="h-4 w-4" />
-                    Active
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                        userRole === 'admin'
+                          ? 'border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {userRole === 'admin' ? (
+                        <Shield className="h-3 w-3" />
+                      ) : (
+                        <UserCheck className="h-3 w-3" />
+                      )}
+                      {userRole}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      <ShieldCheck className="h-4 w-4" />
+                      {currentUser ? 'Signed in' : 'Guest'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Dev Role Preview Switcher */}
+                <div className="p-4 rounded-2xl border border-indigo-500/25 bg-indigo-500/[0.05] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        Development Role Preview
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Quickly test Reviewer vs Admin UI permissions while mock auth is active.
+                      </p>
+                    </div>
+                    {currentUser ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onLogout();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 transition cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Logout
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenLogin();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        Sign In
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['reviewer', 'admin'] as const).map((roleOption) => {
+                      const active = userRole === roleOption;
+                      return (
+                        <button
+                          key={roleOption}
+                          type="button"
+                          onClick={() => onSwitchRoleDev(roleOption)}
+                          className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition cursor-pointer ${
+                            active
+                              ? roleOption === 'admin'
+                                ? 'border-violet-500 bg-violet-600 text-white shadow-sm'
+                                : 'border-emerald-500 bg-emerald-600 text-white shadow-sm'
+                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-indigo-500/50'
+                          }`}
+                        >
+                          {roleOption === 'admin' ? (
+                            <Shield className="h-3.5 w-3.5" />
+                          ) : (
+                            <UserCheck className="h-3.5 w-3.5" />
+                          )}
+                          {roleOption}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-4">
@@ -246,10 +348,11 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
                     <input
                       type="email"
                       value={draftAccount.email}
+                      disabled={Boolean(currentUser)}
                       onChange={(e) =>
                         setDraftAccount({ ...draftAccount, email: e.target.value })
                       }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-65"
                     />
                   </div>
                 </div>
@@ -257,15 +360,13 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                      Role
+                      Assigned Role (managed by system)
                     </label>
                     <input
                       type="text"
-                      value={draftAccount.role}
-                      onChange={(e) =>
-                        setDraftAccount({ ...draftAccount, role: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      readOnly
+                      value={userRole === 'admin' ? 'Admin' : 'Reviewer'}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/70 text-sm text-slate-500 dark:text-slate-400 cursor-not-allowed"
                     />
                   </div>
                   <div>
@@ -431,6 +532,10 @@ GEMINI_API_KEY="YOUR_GEMINI_API_KEY"`;
                       Ready API Endpoints:
                     </div>
                     <div className="font-mono grid sm:grid-cols-2 gap-1">
+                      <span>POST {endpoints.authLogin}</span>
+                      <span>POST {endpoints.authRegister}</span>
+                      <span>POST {endpoints.authLogout}</span>
+                      <span>GET {endpoints.authMe}</span>
                       <span>GET {endpoints.rules}</span>
                       <span>POST {endpoints.evaluateProposal}</span>
                       <span>GET {endpoints.proposals}</span>

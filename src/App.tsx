@@ -5,12 +5,16 @@ import {
   History,
   Layers,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Moon,
   PlusCircle,
   Search,
   Settings,
+  Shield,
   ShieldCheck,
   Sun,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -30,14 +34,25 @@ import {
   DEFAULT_ACCOUNT_PROFILE,
 } from './services/backendConfig';
 import {
+  getCurrentSession,
+  logout as authLogout,
+  subscribeSession,
+  switchRoleForDev,
+  updateSessionProfile,
+} from './services/authService';
+import {
   AgentMessage,
   AppScreen,
+  AuthSession,
   ProposalDocument,
   ReasoningStep,
   RegulationItem,
+  UserRole,
   ViolationItem,
 } from './types/compliance';
 import { LandingScreen } from './components/LandingScreen';
+import { LoginScreen } from './components/LoginScreen';
+import { RegisterScreen } from './components/RegisterScreen';
 import { PolicyPilotLogo } from './components/PolicyPilotLogo';
 import { ComplianceStudioScreen } from './components/ComplianceStudioScreen';
 import { LiveWorkspaceScreen } from './components/LiveWorkspaceScreen';
@@ -84,11 +99,37 @@ export default function App() {
   } | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [session, setSession] = useState<AuthSession | null>(() =>
+    getCurrentSession()
+  );
   const [account, setAccount] = useState<AccountProfile>(DEFAULT_ACCOUNT_PROFILE);
   const [proposalsCheckedCount, setProposalsCheckedCount] = useState(142);
   const [toast, setToast] = useState<string | null>(null);
   const [activeGraphNode, setActiveGraphNode] = useState('policy');
   const toastTimerRef = useRef<number | null>(null);
+
+  const currentUser = session?.user ?? null;
+  const currentRole: UserRole = currentUser?.role ?? 'reviewer';
+
+  useEffect(() => {
+    return subscribeSession((nextSession) => {
+      setSession(nextSession);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setAccount(DEFAULT_ACCOUNT_PROFILE);
+      return;
+    }
+    setAccount({
+      fullName: currentUser.fullName,
+      email: currentUser.email,
+      role: currentUser.role === 'admin' ? 'Admin' : 'Reviewer',
+      organization: currentUser.organization,
+      plan: currentUser.plan,
+    });
+  }, [currentUser]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -294,20 +335,70 @@ export default function App() {
 
   const handleAddRegulation = useCallback(
     (reg: RegulationItem) => {
+      if (currentRole !== 'admin') {
+        showToast('Admin role required to add Knowledge Base rules');
+        return;
+      }
       setRegulations((prev) => [reg, ...prev]);
       showToast(`Activated rule "${reg.code}" in Knowledge Base`);
+    },
+    [currentRole, showToast]
+  );
+
+  const handleToggleRegulationStatus = useCallback(
+    (regId: string) => {
+      if (currentRole !== 'admin') {
+        showToast('Admin role required to toggle Knowledge Base rules');
+        return;
+      }
+      setRegulations((prev) =>
+        prev.map((r) =>
+          r.id === regId
+            ? { ...r, status: r.status === 'Active' ? 'Paused' : 'Active' }
+            : r
+        )
+      );
+    },
+    [currentRole, showToast]
+  );
+
+  const handleAuthSuccess = useCallback(
+    (nextSession: AuthSession, mode: 'login' | 'register') => {
+      setSession(nextSession);
+      setScreen('dashboard');
+      showToast(
+        mode === 'register'
+          ? `Account created as ${nextSession.user.role} — Welcome, ${nextSession.user.fullName}`
+          : `Signed in as ${nextSession.user.fullName} (${nextSession.user.role})`
+      );
     },
     [showToast]
   );
 
-  const handleToggleRegulationStatus = useCallback((regId: string) => {
-    setRegulations((prev) =>
-      prev.map((r) =>
-        r.id === regId
-          ? { ...r, status: r.status === 'Active' ? 'Paused' : 'Active' }
-          : r
-      )
-    );
+  const handleLogout = useCallback(async () => {
+    await authLogout();
+    setSession(null);
+    setScreen('landing');
+    showToast('Signed out successfully');
+  }, [showToast]);
+
+  const handleSwitchRoleDev = useCallback(
+    async (role: UserRole) => {
+      const nextSession = await switchRoleForDev(role);
+      setSession(nextSession);
+      showToast(`Dev preview switched to ${role.toUpperCase()} role`);
+    },
+    [showToast]
+  );
+
+  const handleSaveAccount = useCallback((next: AccountProfile) => {
+    setAccount(next);
+    if (getCurrentSession()) {
+      updateSessionProfile({
+        fullName: next.fullName,
+        organization: next.organization,
+      });
+    }
   }, []);
 
   if (screen === 'landing') {
@@ -315,8 +406,36 @@ export default function App() {
       <LandingScreen
         onEnterStudio={() => setScreen('studio')}
         onEnterWorkspace={() => setScreen('workspace')}
+        onOpenLogin={() => setScreen('login')}
+        onOpenRegister={() => setScreen('register')}
+        onOpenDashboard={() => setScreen('dashboard')}
+        currentUser={currentUser}
         darkMode={darkMode}
         setDarkMode={setDarkMode}
+      />
+    );
+  }
+
+  if (screen === 'login') {
+    return (
+      <LoginScreen
+        darkMode={darkMode}
+        setDarkMode={setDarkMode}
+        onSuccess={(s) => handleAuthSuccess(s, 'login')}
+        onGoToRegister={() => setScreen('register')}
+        onBackHome={() => setScreen('landing')}
+      />
+    );
+  }
+
+  if (screen === 'register') {
+    return (
+      <RegisterScreen
+        darkMode={darkMode}
+        setDarkMode={setDarkMode}
+        onSuccess={(s) => handleAuthSuccess(s, 'register')}
+        onGoToLogin={() => setScreen('login')}
+        onBackHome={() => setScreen('landing')}
       />
     );
   }
@@ -427,11 +546,52 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
+              title="Open account & dev role preview settings"
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold capitalize transition cursor-pointer whitespace-nowrap ${
+                currentRole === 'admin'
+                  ? 'border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/15'
+                  : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
+              }`}
+            >
+              {currentRole === 'admin' ? (
+                <Shield className="h-3.5 w-3.5" />
+              ) : (
+                <UserCheck className="h-3.5 w-3.5" />
+              )}
+              <span>{currentRole}</span>
+            </button>
+
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Sign out"
+                title={`Signed in as ${currentUser.email} — Click to sign out`}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-300 transition cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">Logout</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setScreen('login')}
+                aria-label="Sign in"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm shadow-indigo-500/20 transition cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">Sign in</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
               aria-label="Open settings"
               className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-500/50 transition cursor-pointer whitespace-nowrap"
             >
               <Settings className="h-3.5 w-3.5 text-indigo-500" />
-              <span className="hidden sm:inline">Settings</span>
+              <span className="hidden lg:inline">Settings</span>
             </button>
 
             <button
@@ -557,8 +717,10 @@ export default function App() {
         {screen === 'knowledge' && (
           <KnowledgeBaseScreen
             regulations={regulations}
+            userRole={currentRole}
             onAddRegulation={handleAddRegulation}
             onToggleRegulationStatus={handleToggleRegulationStatus}
+            onOpenLogin={() => setScreen('login')}
           />
         )}
 
@@ -598,6 +760,8 @@ export default function App() {
         onNavigate={setScreen}
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleTheme={() => setDarkMode((d) => !d)}
+        isAuthenticated={Boolean(currentUser)}
+        onLogout={handleLogout}
       />
 
       {/* Settings Modal */}
@@ -605,7 +769,12 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         account={account}
-        onSaveAccount={setAccount}
+        currentUser={currentUser}
+        userRole={currentRole}
+        onSaveAccount={handleSaveAccount}
+        onSwitchRoleDev={handleSwitchRoleDev}
+        onOpenLogin={() => setScreen('login')}
+        onLogout={handleLogout}
         activeRulesCount={regulations.filter((r) => r.status === 'Active').length}
         proposalsCheckedCount={proposalsCheckedCount}
         onShowToast={showToast}

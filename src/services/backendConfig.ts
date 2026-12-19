@@ -16,7 +16,7 @@ export interface UsageMetric {
 
 export const DEFAULT_ACCOUNT_PROFILE: AccountProfile = {
   fullName: 'Alex Rivera',
-  email: 'alex.rivera@acmecorp.ai',
+  email: 'alex.rivera@policypilot.ai',
   role: 'Compliance Lead',
   organization: 'Acme Corp Legal & InfoSec',
   plan: 'Team Pro',
@@ -53,6 +53,10 @@ export function getBackendEndpoints() {
   const base = getApiBaseUrl();
   return {
     health: `${base}/health`,
+    authLogin: `${base}/auth/login`,
+    authRegister: `${base}/auth/register`,
+    authLogout: `${base}/auth/logout`,
+    authMe: `${base}/auth/me`,
     rules: `${base}/rules`,
     proposals: `${base}/proposals`,
     evaluateProposal: `${base}/proposals/evaluate`,
